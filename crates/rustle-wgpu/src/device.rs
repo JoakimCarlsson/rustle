@@ -87,13 +87,14 @@ impl Renderer {
             crate::block::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
 
         let caps = surface.get_capabilities(&adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|format| !format.is_srgb())
-            .or_else(|| caps.formats.first().copied())
-            .ok_or("surface supports no texture formats")?;
+        let format = [
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ]
+        .into_iter()
+        .find(|format| caps.formats.contains(format))
+        .or_else(|| caps.formats.first().copied())
+        .ok_or("surface supports no texture formats")?;
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
