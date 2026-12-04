@@ -1179,9 +1179,11 @@ fn a_press_on_a_scrollbar_belongs_to_the_scrollbar() {
         4,
     );
     assert!(state.is_scrollbar_dragged());
+    assert_eq!(ui.cursor(), rustle::CursorIcon::Grabbing);
     ui.pointer_button(PointerButton::Primary, false);
     ui.update();
     assert!(!state.is_scrollbar_dragged());
+    assert_ne!(ui.cursor(), rustle::CursorIcon::Grabbing);
     assert!(state.offset() > 0.0);
     assert_eq!(clicks.get(), 0);
     ui.pointer_moved(Offset::new(50.0, 50.0));

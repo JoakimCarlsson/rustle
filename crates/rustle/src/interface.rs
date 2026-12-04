@@ -45,8 +45,9 @@ pub(crate) struct Carrying {
     pub(crate) touch_slop: f32,
 }
 
-/// A drag in progress: its handler, and where its area's corner is.
-pub(crate) type Drag = (Rc<dyn Fn(Offset)>, Offset, Option<Rc<dyn Fn()>>);
+/// A drag in progress: its handler, where its area's corner is, what runs when it ends,
+/// and whether it holds a scrollbar.
+pub(crate) type Drag = (Rc<dyn Fn(Offset)>, Offset, Option<Rc<dyn Fn()>>, bool);
 
 /// What an area of the screen shows and what input has done to it.
 #[derive(Default)]
@@ -288,12 +289,13 @@ impl Interface {
     }
 
     /// The cursor the area under the pointer asks for, or a grabbing hand while something
-    /// is carried.
+    /// is carried or a scrollbar is held.
     pub(crate) fn cursor(&self) -> CursorIcon {
         if self
             .carrying
             .as_ref()
             .is_some_and(|carrying| carrying.active)
+            || self.dragging.as_ref().is_some_and(|drag| drag.3)
         {
             return CursorIcon::Grabbing;
         }
@@ -373,13 +375,19 @@ impl Interface {
     }
 
     /// Scrolls the areas under the pointer by `delta`, as the wheel does when no listening
-    /// area consumed it. Returns whether one took it.
+    /// area consumed it; with Shift held, a wheel that only turns up and down scrolls
+    /// sideways. Returns whether one took it.
     fn scroll_areas(&mut self, delta: Offset) -> bool {
         if self.pointer_input_scroll(delta) {
             return true;
         }
         let Some(pointer) = self.pointer else {
             return false;
+        };
+        let delta = if self.modifiers.shift && delta.x == 0.0 {
+            Offset::new(delta.y, 0.0)
+        } else {
+            delta
         };
         let mut taken = false;
         for (vertical, amount) in [(true, delta.y), (false, delta.x)] {

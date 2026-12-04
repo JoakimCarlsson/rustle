@@ -88,7 +88,7 @@ impl Interface {
         self.move_drag_and_drop(pointer);
         self.pointer_input_move(PointerId::MOUSE, pointer, MOUSE_PRESSURE);
         self.drag_buttons(pointer);
-        if let Some((on_drag, origin, _)) = self.dragging.clone() {
+        if let Some((on_drag, origin, _, _)) = self.dragging.clone() {
             on_drag(Offset::new(pointer.x - origin.x, pointer.y - origin.y));
         }
         if before != hover_target(&self.display, self.pointer) {
@@ -373,7 +373,7 @@ impl Interface {
         };
         let (on_drag, origin) = (Rc::clone(&region.on_drag), region.origin);
         on_drag(Offset::new(pointer.x - origin.x, pointer.y - origin.y));
-        self.dragging = Some((on_drag, origin, region.on_end.clone()));
+        self.dragging = Some((on_drag, origin, region.on_end.clone(), true));
         self.redraw = true;
         true
     }
@@ -405,7 +405,7 @@ impl Interface {
                 self.pressed = None;
             }
             // A click is a press and a release on the same region.
-            if let Some((_, _, Some(on_end))) = self.dragging.take() {
+            if let Some((_, _, Some(on_end), _)) = self.dragging.take() {
                 on_end();
             }
             self.long_press = None;
@@ -461,7 +461,7 @@ impl Interface {
         {
             let (on_drag, origin) = (Rc::clone(&region.on_drag), region.origin);
             on_drag(Offset::new(pointer.x - origin.x, pointer.y - origin.y));
-            self.dragging = Some((on_drag, origin, region.on_end.clone()));
+            self.dragging = Some((on_drag, origin, region.on_end.clone(), false));
         }
         let click_count = self.count_click(pointer);
         if let Some(region) = self.display.press_at(pointer) {

@@ -1260,7 +1260,7 @@ fn item_cell_with(
         if spacing_first && spacing > 0.0 {
             gap(axis, spacing);
         }
-        stack_with(across, body);
+        stack_with(across, || crate::selection::selection_item(item_key, body));
         if !spacing_first && spacing > 0.0 {
             gap(axis, spacing);
         }

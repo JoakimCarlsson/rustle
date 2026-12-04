@@ -52,8 +52,9 @@ pub static LOCAL_TEXT_SELECTION_COLORS: CompositionLocal<TextSelectionColors> =
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SelectionPoint {
     /// Which block, counting the texts inside the container in document order from 0: by
-    /// where they were placed in the latest frame, top to bottom, then left to right, as
-    /// Compose sorts the selectables of a `SelectionContainer`.
+    /// where they were placed, top to bottom, then left to right, as Compose sorts the
+    /// selectables of a `SelectionContainer`. While something is selected, texts scrolled
+    /// out of view since keep their place among the others.
     pub block: usize,
     /// Characters from the start of the block's text.
     pub offset: usize,
@@ -90,9 +91,9 @@ struct Gesture {
     /// How far it reaches.
     unit: Unit,
     /// The start of what the press took.
-    start: SelectionPoint,
+    start: End,
     /// The end of what the press took.
-    end: SelectionPoint,
+    end: End,
 }
 
 /// One end of a selection: the text it is in, by key, and the place in it.
@@ -124,6 +125,10 @@ struct Selected {
 struct Inner {
     /// The texts placed in the latest frame, in the order they were placed.
     blocks: RefCell<Vec<Block>>,
+    /// Every text in document order, by key, with what it says: the ones placed and, while
+    /// something is selected, the ones scrolled out of view since, so a selection reaches
+    /// across them.
+    known: RefCell<Vec<(u64, Rc<str>)>>,
     /// Where the container is in the window, set each time it is placed.
     origin: Cell<Offset>,
     /// The press selecting, while the button is held.
@@ -189,6 +194,10 @@ pub(crate) static LOCAL_SELECTION: CompositionLocal<Option<Scope>> = Composition
 /// no text composed in one gets.
 const LOOSE_KEYS: u64 = 1 << 63;
 
+/// The bit set in the keys of texts composed in an item of a lazy list, which the texts
+/// composed in the container outside any item never reach.
+const ITEM_KEYS: u64 = 1 << 62;
+
 thread_local! {
     /// The key the next text placed without being composed gets.
     static NEXT_LOOSE_KEY: Cell<u64> = const { Cell::new(LOOSE_KEYS) };
@@ -213,6 +222,56 @@ fn block_key(keys: &Rc<Cell<u64>>) -> u64 {
         key
     })
     .get()
+}
+
+/// Composes `content`, the item of a lazy list known by `item_key`, with the texts in it
+/// keyed from that key, so an item scrolled out of view and composed again gives its texts
+/// the keys they had and the selection still covers them.
+#[track_caller]
+pub(crate) fn selection_item(item_key: u64, content: impl FnOnce()) {
+    let keys = remember(move || {
+        let mixed = item_key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        Rc::new(Cell::new(ITEM_KEYS | ((mixed >> 22) << 20)))
+    })
+    .get();
+    let scope = LOCAL_SELECTION.current().map(|scope| Scope {
+        state: scope.state,
+        keys,
+    });
+    LOCAL_SELECTION.provide(scope, content);
+}
+
+/// Merges the texts `placed` in the latest frame, in document order, into `known`, the
+/// texts in document order as far as they are known: each placed text takes its place next
+/// to the placed texts already known, and placed texts next to none of them go at the end.
+fn merge(known: &mut Vec<(u64, Rc<str>)>, placed: &[Block]) {
+    let mut cursor: Option<usize> = None;
+    let mut before: Vec<(u64, Rc<str>)> = Vec::new();
+    for block in placed {
+        let entry = (block.key, Rc::clone(&block.text));
+        match known.iter().position(|(key, _)| *key == block.key) {
+            Some(at) => {
+                known[at].1 = entry.1;
+                let at = match cursor {
+                    Some(_) => at,
+                    None => {
+                        let count = before.len();
+                        known.splice(at..at, before.drain(..));
+                        at + count
+                    }
+                };
+                cursor = Some(at + 1);
+            }
+            None => match cursor {
+                Some(at) => {
+                    known.insert(at, entry);
+                    cursor = Some(at + 1);
+                }
+                None => before.push(entry),
+            },
+        }
+    }
+    known.extend(before);
 }
 
 /// Distance along one axis from `value` to the span from `low` to `high`.
@@ -327,17 +386,38 @@ impl SelectionState {
         sorted(&self.inner.blocks.borrow())
     }
 
-    /// Where `end` stands in `document`: the place of its text, or where that text stood
-    /// when it is no longer placed.
-    fn resolve(document: &[Block], end: End) -> SelectionPoint {
-        let block = document
+    /// Every text in document order, with what it says: the ones placed in the latest frame
+    /// and, while something is selected or being selected, the ones placed before that.
+    fn whole(&self) -> Vec<(u64, Rc<str>)> {
+        let placed = self.document();
+        let mut known = self.inner.known.borrow_mut();
+        if self.selection.get().is_none() && self.inner.gesture.get().is_none() {
+            known.clear();
+        }
+        merge(&mut known, &placed);
+        known.clone()
+    }
+
+    /// Where `end` stands in `whole`: the place of its text, or where that text stood
+    /// when it is no longer known.
+    fn resolve(whole: &[(u64, Rc<str>)], end: End) -> SelectionPoint {
+        let block = whole
             .iter()
-            .position(|block| block.key == end.key)
-            .unwrap_or_else(|| end.block.min(document.len().saturating_sub(1)));
+            .position(|(key, _)| *key == end.key)
+            .unwrap_or_else(|| end.block.min(whole.len().saturating_sub(1)));
         SelectionPoint {
             block,
             offset: end.offset,
         }
+    }
+
+    /// The end of a selection at `point` of `whole`, if it names a text there.
+    fn end_of(whole: &[(u64, Rc<str>)], point: SelectionPoint) -> Option<End> {
+        whole.get(point.block).map(|(key, _)| End {
+            key: *key,
+            block: point.block,
+            offset: point.offset,
+        })
     }
 
     /// The selection as its two ends in document order, or `None` if nothing is selected.
@@ -346,36 +426,29 @@ impl SelectionState {
         if selected.parts.is_empty() {
             return None;
         }
-        let document = self.document();
+        let whole = self.whole();
         let (a, b) = (
-            Self::resolve(&document, selected.anchor),
-            Self::resolve(&document, selected.focus),
+            Self::resolve(&whole, selected.anchor),
+            Self::resolve(&whole, selected.focus),
         );
         Some((a.min(b), a.max(b)))
     }
 
-    /// Selects from `anchor` to `focus`, which may be in any order, among the texts placed
-    /// in the latest frame.
+    /// Selects from `anchor` to `focus`, which may be in any order, among the texts of the
+    /// document.
     pub fn select(&self, anchor: SelectionPoint, focus: SelectionPoint) {
-        let document = self.document();
-        let end = |point: SelectionPoint| {
-            document.get(point.block).map(|block| End {
-                key: block.key,
-                block: point.block,
-                offset: point.offset,
-            })
-        };
-        let (Some(anchor_end), Some(focus_end)) = (end(anchor), end(focus)) else {
+        let whole = self.whole();
+        let (Some(anchor_end), Some(focus_end)) =
+            (Self::end_of(&whole, anchor), Self::end_of(&whole, focus))
+        else {
             self.clear();
             return;
         };
         let (start, last) = (anchor.min(focus), anchor.max(focus));
-        let parts: HashMap<u64, (usize, usize)> = document
+        let parts: HashMap<u64, (usize, usize)> = whole
             .iter()
             .enumerate()
-            .filter_map(|(index, block)| {
-                Some((block.key, covered(start, last, index, &block.text)?))
-            })
+            .filter_map(|(index, (key, text))| Some((*key, covered(start, last, index, text)?)))
             .collect();
         let selected = Selected {
             anchor: anchor_end,
@@ -387,23 +460,21 @@ impl SelectionState {
         }
     }
 
-    /// Selects all the text in the container, as it was placed in the latest frame.
+    /// Selects all the text in the container that is known: the texts placed in the latest
+    /// frame, and those of the selection there was.
     pub fn select_all(&self) {
-        let blocks = self.inner.blocks.borrow();
-        if blocks.is_empty() {
+        let whole = self.whole();
+        let Some((_, text)) = whole.last() else {
             return;
-        }
-        let document = sorted(&blocks);
-        drop(blocks);
-        let last = document.len() - 1;
+        };
         self.select(
             SelectionPoint {
                 block: 0,
                 offset: 0,
             },
             SelectionPoint {
-                block: last,
-                offset: document[last].text.chars().count(),
+                block: whole.len() - 1,
+                offset: text.chars().count(),
             },
         );
     }
@@ -417,25 +488,26 @@ impl SelectionState {
     }
 
     /// The selected text, the part of each text joined by line breaks, as Compose's
-    /// `SelectionContainer` copies it; `None` when nothing is selected.
+    /// `SelectionContainer` copies it, texts scrolled out of view included; `None` when
+    /// nothing is selected.
     pub fn selected_text(&self) -> Option<String> {
         let selected = self.selection.get()?;
         let parts: Vec<String> = self
-            .document()
+            .whole()
             .iter()
-            .filter_map(|block| {
-                let (from, to) = selected.parts.get(&block.key)?;
-                Some(slice(&block.text, *from, *to))
+            .filter_map(|(key, text)| {
+                let (from, to) = selected.parts.get(key)?;
+                Some(slice(text, *from, *to))
             })
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
-    /// The texts placed in the latest frame, in document order, each whole.
+    /// The texts of the document, in document order, each whole.
     pub fn texts(&self) -> Vec<String> {
-        self.document()
+        self.whole()
             .iter()
-            .map(|block| block.text.to_string())
+            .map(|(_, text)| text.to_string())
             .collect()
     }
 
@@ -466,7 +538,7 @@ impl SelectionState {
                 gap(point.x, rect.origin.x, rect.origin.x + rect.size.width),
             )
         };
-        let (index, block) = document.iter().enumerate().min_by(|(_, a), (_, b)| {
+        let block = document.iter().min_by(|a, b| {
             let (a, b) = (distance(a), distance(b));
             a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
         })?;
@@ -483,18 +555,22 @@ impl SelectionState {
                 layout.text().get(..byte).map_or(0, |s| s.chars().count())
             })
         };
+        let block = self.whole().iter().position(|(key, _)| *key == block.key)?;
         Some(SelectionPoint {
-            block: index,
+            block,
             offset: offset.min(length),
         })
     }
 
-    /// The stretch around `point` that `unit` takes, within its block.
-    fn unit_around(&self, point: SelectionPoint, unit: Unit) -> (SelectionPoint, SelectionPoint) {
-        let text = self
-            .document()
+    /// The stretch around `point` of `whole` that `unit` takes, within its block.
+    fn unit_around(
+        whole: &[(u64, Rc<str>)],
+        point: SelectionPoint,
+        unit: Unit,
+    ) -> (SelectionPoint, SelectionPoint) {
+        let text = whole
             .get(point.block)
-            .map(|block| Rc::clone(&block.text))
+            .map(|(_, text)| Rc::clone(text))
             .unwrap_or_else(|| Rc::from(""));
         let (start, end) = match unit {
             Unit::Character => (point.offset, point.offset),
@@ -516,17 +592,17 @@ impl SelectionState {
             self.clear();
             return;
         };
+        let whole = self.whole();
         if extend
             && clicks == 1
             && let Some(selected) = self.selection.get()
         {
-            let anchor = Self::resolve(&self.document(), selected.anchor);
             self.inner.gesture.set(Some(Gesture {
                 unit: Unit::Character,
-                start: anchor,
-                end: anchor,
+                start: selected.anchor,
+                end: selected.anchor,
             }));
-            self.select(anchor, point);
+            self.select(Self::resolve(&whole, selected.anchor), point);
             return;
         }
         let unit = match clicks {
@@ -534,8 +610,12 @@ impl SelectionState {
             3 => Unit::Paragraph,
             _ => Unit::Character,
         };
-        let (start, end) = self.unit_around(point, unit);
-        self.inner.gesture.set(Some(Gesture { unit, start, end }));
+        let (start, end) = Self::unit_around(&whole, point, unit);
+        self.inner.gesture.set(
+            Self::end_of(&whole, start)
+                .zip(Self::end_of(&whole, end))
+                .map(|(start, end)| Gesture { unit, start, end }),
+        );
         self.select(start, end);
     }
 
@@ -545,15 +625,20 @@ impl SelectionState {
         let (Some(gesture), Some(point)) = (self.inner.gesture.get(), self.point_at(at)) else {
             return;
         };
+        let whole = self.whole();
+        let (held_start, held_end) = (
+            Self::resolve(&whole, gesture.start),
+            Self::resolve(&whole, gesture.end),
+        );
         if gesture.unit == Unit::Character {
-            self.select(gesture.start, point);
+            self.select(held_start, point);
             return;
         }
-        let (start, end) = self.unit_around(point, gesture.unit);
-        if point < gesture.start {
-            self.select(gesture.end, start);
+        let (start, end) = Self::unit_around(&whole, point, gesture.unit);
+        if point < held_start {
+            self.select(held_end, start);
         } else {
-            self.select(gesture.start, end.max(gesture.end));
+            self.select(held_start, end.max(held_end));
         }
     }
 
