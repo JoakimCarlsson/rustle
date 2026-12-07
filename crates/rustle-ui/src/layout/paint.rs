@@ -897,17 +897,17 @@ impl<'a> Painter<'a> {
                 if editing.is_none() {
                     self.describe_text(rect, content.clone());
                 }
-                // The shaped text, when it is being edited: wrapped lines, selection and caret come from it.
-                let edit_layout = editing
-                    .as_ref()
-                    .and_then(|(editing, _)| editing.layout.borrow().clone());
+                let edit_layout = editing.as_ref().map(|(editing, _, layout)| {
+                    *editing.layout.borrow_mut() = Some(Rc::clone(layout));
+                    Rc::clone(layout)
+                });
                 let byte_of = |index: usize| {
                     content
                         .char_indices()
                         .nth(index)
                         .map_or(content.len(), |(byte, _)| byte)
                 };
-                if let Some((editing, _)) = editing
+                if let Some((editing, _, _)) = editing
                     && let Some(layout) = &edit_layout
                     && let Some((start, end)) = editing.selection
                     && start != end
@@ -960,7 +960,7 @@ impl<'a> Painter<'a> {
                     self.list.commands.extend(lines);
                 }
                 // An input method's composition is underlined.
-                if let Some((editing, boundaries)) = editing
+                if let Some((editing, boundaries, _)) = editing
                     && let Some((start, end)) = editing.underline
                     && start < end
                     && end < boundaries.len()
@@ -1001,7 +1001,7 @@ impl<'a> Painter<'a> {
                     }
                 }
                 // Where an input method puts its candidate popup: the composition up to the caret.
-                if let Some((editing, boundaries)) = editing
+                if let Some((editing, boundaries, _)) = editing
                     && let Some(caret) = editing.ime_caret
                     && caret < boundaries.len()
                 {
@@ -1027,7 +1027,7 @@ impl<'a> Painter<'a> {
                         Size::new((x - left).max(1.0), height),
                     )));
                 }
-                if let Some((editing, boundaries)) = editing
+                if let Some((editing, boundaries, _)) = editing
                     && let Some(caret) = editing.caret
                 {
                     let (x, y, height) = match &edit_layout {

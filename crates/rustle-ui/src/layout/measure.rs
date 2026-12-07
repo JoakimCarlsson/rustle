@@ -736,14 +736,14 @@ fn measure_content(node: &Node, constraints: Constraints, text: &mut dyn TextMea
                 let (layout, boundaries) =
                     character_boundaries(content, style, constraints.max_width, text);
                 *editing.boundaries.borrow_mut() = boundaries.clone();
-                *editing.layout.borrow_mut() = Some(layout);
+                *editing.layout.borrow_mut() = Some(Rc::clone(&layout));
                 if let Some(on_layout) = &editing.on_layout {
                     on_layout();
                 }
-                (editing.clone(), boundaries)
+                (editing.clone(), boundaries, layout)
             });
             tell_text_layout(node, || match &editing {
-                Some((editing, _)) => editing.layout.borrow().clone(),
+                Some((_, _, layout)) => Some(Rc::clone(layout)),
                 None => Some(flowing_layout(content, style, constraints.max_width, text)),
             });
             Measured {

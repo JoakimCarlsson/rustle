@@ -37,8 +37,9 @@ pub(super) enum Paint {
     Text {
         content: String,
         style: TextStyle,
-        /// What to draw for editing, with the character boundaries measured.
-        editing: Option<(TextEditing, Vec<CharPosition>)>,
+        /// What to draw for editing, with the character boundaries and the layout measured
+        /// together, so the caret is placed on the lines this measurement drew.
+        editing: Option<(TextEditing, Vec<CharPosition>, Rc<rustle_text::TextLayout>)>,
     },
     Children(Vec<(Offset, Measured)>),
     /// A measured subtree kept from an earlier frame, shared with the cache of its scope.
