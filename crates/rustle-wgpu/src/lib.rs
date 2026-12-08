@@ -24,6 +24,7 @@ mod instances;
 mod layers;
 mod paragraphs;
 mod path;
+mod prepare;
 mod quad;
 mod shaders;
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod tests;
 mod text;
 mod uniforms;
 
+pub use prepare::{prepare, prepared_instance};
 pub use text::set_legible_text;
 
 use blur::Blur;

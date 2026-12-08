@@ -153,7 +153,9 @@ impl App {
                 }
             }
             WindowEvent::SurfaceResized(size) => {
-                state.renderer.resize(size.width, size.height);
+                if let Some(renderer) = &mut state.renderer {
+                    renderer.resize(size.width, size.height);
+                }
                 self.defer_relayout();
                 self.observe_window_state();
             }
@@ -275,7 +277,10 @@ impl App {
             WindowEvent::RedrawRequested => {
                 crate::shadow::fit(&*state.window, self.options.shadow.as_ref());
                 let scale_factor = state.window.scale_factor() as f32;
-                let renderer = &mut state.renderer;
+                let renderer = match state.renderer() {
+                    Ok(renderer) => renderer,
+                    Err(error) => return self.fail(event_loop, error),
+                };
                 let (built, rendered) = self.ui.with_commands(|commands| {
                     let built = Instant::now();
                     (built, renderer.render(commands, scale_factor))

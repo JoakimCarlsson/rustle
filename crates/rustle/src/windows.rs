@@ -9,7 +9,6 @@
 use std::mem;
 use std::sync::Arc;
 
-use rustle_wgpu::Renderer;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, Theme as WinitTheme, Window,
@@ -158,7 +157,6 @@ impl App {
                 .create_window(attributes)
                 .map_err(|error| error.to_string())?,
         );
-        let instance = shared_instance(event_loop);
         let requests = self
             .requests
             .as_ref()
@@ -170,18 +168,13 @@ impl App {
                 window.focus_window();
             }
         }
-        let size = window.surface_size();
-        let renderer = Renderer::with_transparency(
-            instance,
-            window.clone(),
-            (size.width, size.height),
-            options.transparent,
-        )
-        .map_err(|error| error.to_string())?;
         let pacer = crate::frame_pacing::FramePacer::new(&window);
         Ok(NativeWindow {
             adapter,
-            renderer,
+            renderer: None,
+            display: event_loop.owned_display_handle(),
+            transparent: options.transparent,
+            metrics: rustle_wgpu::TextMetrics::new(),
             pacer,
             window,
         })
@@ -625,16 +618,20 @@ thread_local! {
     static INSTANCE: std::cell::OnceCell<wgpu::Instance> = const { std::cell::OnceCell::new() };
 }
 
-/// The wgpu instance shared by all windows, made on first use.
+/// The wgpu instance shared by all windows, made on first use: the one opened ahead by
+/// [`rustle_wgpu::prepare`] when it found a GPU, otherwise one on every graphics interface.
 ///
 /// Each window used to make its own. Dropping one window's instance while another's was in use
 /// crashed some Vulkan drivers (NVIDIA on Wayland) inside the next frame's swapchain acquire.
-fn shared_instance(event_loop: &dyn ActiveEventLoop) -> wgpu::Instance {
+/// `display` is the connection the instance is made for when none was opened ahead.
+pub(crate) fn shared_instance(display: &winit::event_loop::OwnedDisplayHandle) -> wgpu::Instance {
     INSTANCE.with(|cell| {
         cell.get_or_init(|| {
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
-                event_loop.owned_display_handle(),
-            )))
+            rustle_wgpu::prepared_instance().unwrap_or_else(|| {
+                wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+                    display.clone(),
+                )))
+            })
         })
         .clone()
     })

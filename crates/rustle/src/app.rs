@@ -139,6 +139,7 @@ pub fn run_with(options: WindowOptions, root: impl FnMut() + 'static) {
         }
         return;
     }
+    rustle_wgpu::prepare();
     rustle_runtime::set_saver(Rc::new(saved::FileSaver::open()));
     let dark = Rc::new(Cell::new(true));
     let info = crate::window_info::WindowInfo::new();
@@ -221,7 +222,15 @@ pub(crate) struct App {
 
 pub(crate) struct NativeWindow {
     pub(crate) adapter: Adapter,
-    pub(crate) renderer: Renderer,
+    /// What draws the window, made when it first draws: until then the window is composed
+    /// and laid out while the GPU is still being opened.
+    pub(crate) renderer: Option<Renderer>,
+    /// Where the instance the renderer is made through comes from, when none is shared yet.
+    pub(crate) display: winit::event_loop::OwnedDisplayHandle,
+    /// Whether what is behind the window shows through where the frame is not opaque.
+    pub(crate) transparent: bool,
+    /// What text is measured with for layout until the renderer is made.
+    pub(crate) metrics: rustle_wgpu::TextMetrics,
     pub(crate) window: Arc<dyn Window>,
     /// Paces the window's frames to its display.
     pub(crate) pacer: crate::frame_pacing::FramePacer,
@@ -236,6 +245,35 @@ impl NativeWindow {
     /// paced to it, and otherwise as soon as the platform lets it.
     pub(crate) fn request_frame(&self) {
         self.pacer.request(&*self.window);
+    }
+
+    /// The window's renderer, made on the first call, at the window's size then.
+    ///
+    /// # Errors
+    ///
+    /// Why the GPU or the window's surface could not be set up.
+    pub(crate) fn renderer(&mut self) -> Result<&mut Renderer, String> {
+        if self.renderer.is_none() {
+            let size = self.window.surface_size();
+            let renderer = Renderer::with_transparency(
+                crate::windows::shared_instance(&self.display),
+                self.window.clone(),
+                (size.width, size.height),
+                self.transparent,
+            )
+            .map_err(|error| error.to_string())?;
+            self.renderer = Some(renderer);
+        }
+        Ok(self.renderer.as_mut().expect("the renderer was just made"))
+    }
+
+    /// What text is measured with for layout: the renderer once it is made, otherwise text
+    /// metrics on the same fonts.
+    pub(crate) fn measurer(&mut self) -> &mut dyn rustle_text::TextMeasurer {
+        match &mut self.renderer {
+            Some(renderer) => renderer,
+            None => &mut self.metrics,
+        }
     }
 }
 
@@ -352,7 +390,7 @@ impl App {
                 rustle_ui::LaidOut::new(
                     tree,
                     constraints,
-                    &mut state.renderer,
+                    state.measurer(),
                     display_options(scale_factor),
                 )
             });

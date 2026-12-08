@@ -33,7 +33,7 @@ thread_local! {
 pub(crate) fn shared_fonts() -> SharedFonts {
     FONTS.with(|fonts| {
         let (font_system, generation) = fonts.get_or_init(|| {
-            let font_system = Rc::new(RefCell::new(FontSystem::new()));
+            let font_system = Rc::new(RefCell::new(crate::prepare::fonts()));
             let generation = Rc::new(Cell::new(0));
             let engine = Rc::new(crate::engine::Engine {
                 font_system: Rc::clone(&font_system),
@@ -78,13 +78,21 @@ impl Renderer {
             Box::new(move |instance| instance.create_surface(target.clone()));
         let surface = create_surface(&instance)?;
 
-        let adapter =
-            crate::block::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            }))?;
-        let (device, queue) =
-            crate::block::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+        let (adapter, device, queue) = match crate::prepare::take_device(&surface) {
+            Some(prepared) => prepared,
+            None => {
+                let adapter = crate::block::block_on(instance.request_adapter(
+                    &wgpu::RequestAdapterOptions {
+                        compatible_surface: Some(&surface),
+                        ..Default::default()
+                    },
+                ))?;
+                let (device, queue) = crate::block::block_on(
+                    adapter.request_device(&wgpu::DeviceDescriptor::default()),
+                )?;
+                (adapter, device, queue)
+            }
+        };
 
         let caps = surface.get_capabilities(&adapter);
         let format = [

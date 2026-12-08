@@ -39,6 +39,7 @@ impl Host {
         options: WindowOptions,
         proxy: EventLoopProxy,
     ) -> Self {
+        rustle_wgpu::prepare();
         rustle_runtime::set_saver(Rc::new(saved::FileSaver::open()));
         let dark = Rc::new(Cell::new(true));
         let info = crate::window_info::WindowInfo::new();
