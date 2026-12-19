@@ -18,9 +18,65 @@ const BACKGROUND: [u8; 3] = [24, 24, 30];
 /// The font system and the count of font registrations that renderers share.
 type SharedFonts = (Rc<RefCell<FontSystem>>, Rc<Cell<u64>>);
 
+/// A GPU window renderers draw with: the instance it was opened through, the adapter and
+/// the device with its queue.
+type SharedGpu = (wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue);
+
 thread_local! {
     /// What every renderer on this thread shares.
     static FONTS: std::cell::OnceCell<SharedFonts> = const { std::cell::OnceCell::new() };
+    /// The devices window renderers on this thread opened, one per instance and adapter.
+    static GPUS: RefCell<Vec<SharedGpu>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The adapter, device and queue window renderers on `instance` draw with into `surface`:
+/// the ones an earlier window on this thread opened when they can draw into it, otherwise
+/// the ones opened ahead by [`prepare`](crate::prepare), otherwise new ones, kept for the
+/// windows after it.
+///
+/// Every window shares one device. On the OpenGL backend every device of an instance draws
+/// through the instance's one context, and each keeps its own idea of that context's state,
+/// so with a device per window, closing one window left the others drawing nothing but
+/// their clear color.
+///
+/// # Errors
+///
+/// When no adapter can draw into `surface`, or its device cannot be opened.
+fn shared_gpu(
+    instance: &wgpu::Instance,
+    surface: &wgpu::Surface<'_>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    let opened = GPUS.with(|gpus| {
+        gpus.borrow()
+            .iter()
+            .find(|(on, adapter, ..)| on == instance && adapter.is_surface_supported(surface))
+            .map(|(_, adapter, device, queue)| (adapter.clone(), device.clone(), queue.clone()))
+    });
+    if let Some(opened) = opened {
+        return Ok(opened);
+    }
+    let (adapter, device, queue) = match crate::prepare::take_device(surface) {
+        Some(prepared) => prepared,
+        None => {
+            let adapter =
+                crate::block::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    compatible_surface: Some(surface),
+                    ..Default::default()
+                }))?;
+            let (device, queue) =
+                crate::block::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+            (adapter, device, queue)
+        }
+    };
+    GPUS.with(|gpus| {
+        gpus.borrow_mut().push((
+            instance.clone(),
+            adapter.clone(),
+            device.clone(),
+            queue.clone(),
+        ));
+    });
+    Ok((adapter, device, queue))
 }
 
 /// The font system and the count of font registrations shared by all renderers of this thread,
@@ -78,21 +134,7 @@ impl Renderer {
             Box::new(move |instance| instance.create_surface(target.clone()));
         let surface = create_surface(&instance)?;
 
-        let (adapter, device, queue) = match crate::prepare::take_device(&surface) {
-            Some(prepared) => prepared,
-            None => {
-                let adapter = crate::block::block_on(instance.request_adapter(
-                    &wgpu::RequestAdapterOptions {
-                        compatible_surface: Some(&surface),
-                        ..Default::default()
-                    },
-                ))?;
-                let (device, queue) = crate::block::block_on(
-                    adapter.request_device(&wgpu::DeviceDescriptor::default()),
-                )?;
-                (adapter, device, queue)
-            }
-        };
+        let (adapter, device, queue) = shared_gpu(&instance, &surface)?;
 
         let caps = surface.get_capabilities(&adapter);
         let format = [
