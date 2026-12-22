@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use glyphon::{Buffer, FontSystem};
+use cosmic_text::{Buffer, FontSystem};
 use rustle_graphics::StyledSpan;
 use rustle_text::{Cluster, LineLayout, TextEngine, TextLayout, TextStyle};
 
@@ -70,7 +70,7 @@ impl TextEngine for Engine {
 /// stand for, so the text of an [`SvgPainter`](rustle_graphics::SvgPainter) is set with the
 /// fonts the rest of the interface uses.
 pub(crate) fn hand_fonts_to_svg(font_system: &FontSystem) {
-    use glyphon::fontdb::{Family, Source};
+    use cosmic_text::fontdb::{Family, Source};
     let database = font_system.db();
     let sources = database
         .faces()
@@ -130,7 +130,7 @@ pub(super) fn layout_spans(
 /// Where the text of `run` starts in the whole text, its paragraph starting
 /// at `first`; the space a line wrapped at is left at the end of the line
 /// before, so the next line starts at its first glyph.
-fn next_start(run: &glyphon::LayoutRun<'_>, first: usize) -> Option<usize> {
+fn next_start(run: &cosmic_text::LayoutRun<'_>, first: usize) -> Option<usize> {
     run.glyphs.iter().map(|glyph| first + glyph.start).min()
 }
 

@@ -1,6 +1,6 @@
 //! Splitting draw commands into layers, groups and the clips they are cut to.
 
-use glyphon::Color;
+use cosmic_text::Color;
 use rustle_geometry::Rect;
 use rustle_graphics::DrawCommand;
 
@@ -74,7 +74,7 @@ impl Renderer {
                 DrawCommand::PushEffect { rect, effect } => {
                     push_layer(&mut frames, current.take());
                     let mut filter = effect.color_filter.map(|filter| filter.matrix());
-                    if let (Some(matrix), true) = (filter.as_mut(), self.format.is_srgb()) {
+                    if let (Some(matrix), true) = (filter.as_mut(), self.format.has_srgb_suffix()) {
                         for row in 0..3 {
                             matrix[row * 5 + 4] =
                                 crate::srgb_to_linear(matrix[row * 5 + 4].clamp(0.0, 1.0));
@@ -550,7 +550,7 @@ pub(super) struct Layer {
     pub(super) image_runs: Vec<Run>,
     pub(super) texts: Vec<Shaped>,
     /// Whether a text reaches outside its line boxes, so that all the layer's text shares
-    /// one clip and is cut by the scissor rather than by glyphon's bounds.
+    /// one clip and is cut by the scissor rather than by each text's own.
     text_overhang: bool,
     /// Whether the layer's texts are cut to more than one clip.
     mixed_text_clips: bool,

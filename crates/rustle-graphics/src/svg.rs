@@ -7,6 +7,8 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
+
 use crate::image::ImageData;
 
 /// The most bytes of drawn pictures kept between frames; the least recently drawn go first.
@@ -44,7 +46,7 @@ struct Document {
     /// A hash of the text it was parsed from: its identity in the caches.
     key: u64,
     /// The parsed document.
-    tree: resvg::usvg::Tree,
+    tree: Tree,
 }
 
 /// A drawn picture of a document, and when it was last asked for.
@@ -148,53 +150,47 @@ fn font_generation() -> u64 {
         .generation
 }
 
-/// The options documents with text are parsed with: the font database made from the fonts
-/// handed over with [`set_svg_fonts`], made the first time it is needed, with its generic
-/// families resolved as a browser resolves them.
-fn text_options() -> resvg::usvg::Options<'static> {
+/// The font database documents with text are set with: made from the fonts handed over with
+/// [`set_svg_fonts`] the first time it is needed, with its generic families resolved as a
+/// browser resolves them.
+fn text_fonts() -> Arc<fontdb::Database> {
     let mut fonts = FONTS.lock().unwrap_or_else(PoisonError::into_inner);
-    let database = match &fonts.database {
-        Some(database) => Arc::clone(database),
-        None => {
-            let mut database = fontdb::Database::new();
-            let mut files = std::collections::HashSet::new();
-            for source in &fonts.sources {
-                match source {
-                    SvgFontSource::File(path) => {
-                        if files.insert(path.clone()) {
-                            let _ = database.load_font_file(path);
-                        }
-                    }
-                    SvgFontSource::Data(data) => {
-                        database.load_font_source(fontdb::Source::Binary(Arc::clone(data)));
-                    }
+    if let Some(database) = &fonts.database {
+        return Arc::clone(database);
+    }
+    let mut database = fontdb::Database::new();
+    let mut files = std::collections::HashSet::new();
+    for source in &fonts.sources {
+        match source {
+            SvgFontSource::File(path) => {
+                if files.insert(path.clone()) {
+                    let _ = database.load_font_file(path);
                 }
             }
-            let [sans_serif, serif, monospace] = fonts.generic.clone();
-            if let Some(family) = installed(&database, SANS_SERIF).or(sans_serif) {
-                database.set_sans_serif_family(family);
+            SvgFontSource::Data(data) => {
+                database.load_font_source(fontdb::Source::Binary(Arc::clone(data)));
             }
-            if let Some(family) = installed(&database, SERIF).or(serif) {
-                database.set_serif_family(family);
-            }
-            if let Some(family) = installed(&database, MONOSPACE).or(monospace) {
-                database.set_monospace_family(family);
-            }
-            if let Some(family) = installed(&database, CURSIVE) {
-                database.set_cursive_family(family);
-            }
-            if let Some(family) = installed(&database, FANTASY) {
-                database.set_fantasy_family(family);
-            }
-            let database = Arc::new(database);
-            fonts.database = Some(Arc::clone(&database));
-            database
         }
-    };
-    resvg::usvg::Options {
-        fontdb: database,
-        ..resvg::usvg::Options::default()
     }
+    let [sans_serif, serif, monospace] = fonts.generic.clone();
+    if let Some(family) = installed(&database, SANS_SERIF).or(sans_serif) {
+        database.set_sans_serif_family(family);
+    }
+    if let Some(family) = installed(&database, SERIF).or(serif) {
+        database.set_serif_family(family);
+    }
+    if let Some(family) = installed(&database, MONOSPACE).or(monospace) {
+        database.set_monospace_family(family);
+    }
+    if let Some(family) = installed(&database, CURSIVE) {
+        database.set_cursive_family(family);
+    }
+    if let Some(family) = installed(&database, FANTASY) {
+        database.set_fantasy_family(family);
+    }
+    let database = Arc::new(database);
+    fonts.database = Some(Arc::clone(&database));
+    database
 }
 
 /// The families desktop systems resolve `sans-serif` to, most wanted first, as a browser
@@ -294,13 +290,17 @@ impl SvgPainter {
                 document: Arc::clone(document),
             });
         }
-        let options = if text {
-            text_options()
+        let font = if text {
+            FontdbResolver::new(text_fonts)
         } else {
-            resvg::usvg::Options::default()
+            FontdbResolver::default()
         };
-        let tree =
-            resvg::usvg::Tree::from_data(bytes, &options).map_err(|error| error.to_string())?;
+        let resolvers = Resolvers {
+            font: &font,
+            ..Resolvers::default()
+        };
+        let tree = Tree::from_data(bytes, &Options::default(), &resolvers)
+            .map_err(|error| error.to_string())?;
         if documents.len() >= DOCUMENT_LIMIT {
             documents.retain(|_, document| Arc::strong_count(document) > 1);
         }
@@ -566,7 +566,7 @@ mod tests {
 
     /// Whether the fonts handed over hold no face, as on a machine without fonts.
     fn fontdb_is_empty() -> bool {
-        text_options().fontdb.is_empty()
+        text_fonts().is_empty()
     }
 
     /// Each generic family is set in the first of the usual desktop families the fonts hold,
@@ -576,12 +576,9 @@ mod tests {
         let _alone = HANDING_OVER.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(installed(&fontdb::Database::new(), SANS_SERIF), None);
         let wanted = hand_over_system_fonts();
-        let options = text_options();
+        let fonts = text_fonts();
         let expected = wanted.unwrap_or_else(|| "Fallback Sans".to_owned());
-        assert_eq!(
-            options.fontdb.family_name(&fontdb::Family::SansSerif),
-            expected
-        );
+        assert_eq!(fonts.family_name(&fontdb::Family::SansSerif), expected);
     }
 
     /// A document with text gets a new identity when other fonts are handed over, so it is

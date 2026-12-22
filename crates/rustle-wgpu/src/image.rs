@@ -171,7 +171,7 @@ impl Images {
             layout,
             sampler,
             textures: HashMap::new(),
-            srgb_target: format.is_srgb(),
+            srgb_target: format.has_srgb_suffix(),
             frame: 0,
             instances: InstanceBuffer::new("pictures"),
             raw: Vec::new(),
@@ -314,6 +314,7 @@ impl Images {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         write_pixels(
             queue,

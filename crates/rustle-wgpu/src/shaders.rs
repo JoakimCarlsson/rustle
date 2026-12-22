@@ -137,7 +137,7 @@ impl Shaders {
         for (index, value) in call.brush.params().iter().enumerate() {
             params[index / 4][index % 4] = *value;
         }
-        let srgb = self.format.is_srgb();
+        let srgb = self.format.has_srgb_suffix();
         let uniforms = Uniforms {
             rect: call.rect,
             size: [call.rect[2], call.rect[3]],

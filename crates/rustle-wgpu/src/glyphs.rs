@@ -9,9 +9,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use cosmic_text::{Buffer, CacheKey, FontSystem, SwashCache, SwashContent};
 use etagere::{BucketedAtlasAllocator, size2};
-use glyphon::cosmic_text::{CacheKey, SwashContent};
-use glyphon::{Buffer, FontSystem, SwashCache};
 
 use crate::instances::InstanceBuffer;
 use crate::quad::Viewport;
@@ -137,6 +136,7 @@ impl Page {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            texture_binding_view_dimension: None,
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
@@ -244,7 +244,7 @@ impl Glyphs {
         format: wgpu::TextureFormat,
         viewport_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let srgb = format.is_srgb();
+        let srgb = format.has_srgb_suffix();
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,

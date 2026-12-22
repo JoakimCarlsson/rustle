@@ -156,7 +156,7 @@ impl Quads {
             viewport_layout,
             arena: Arena::new(device),
             viewport_groups: std::cell::RefCell::new(Vec::new()),
-            srgb_target: format.is_srgb(),
+            srgb_target: format.has_srgb_suffix(),
             instances: InstanceBuffer::new("quads"),
         }
     }

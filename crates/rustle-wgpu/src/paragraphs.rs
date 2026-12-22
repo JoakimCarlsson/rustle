@@ -26,8 +26,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::Range;
 
-use glyphon::cosmic_text::{Align, BufferLine};
-use glyphon::{Attrs, Buffer, Color, FontSystem, Shaping};
+use cosmic_text::{Align, Attrs, Buffer, BufferLine, Color, FontSystem, Shaping};
 use rustle_graphics::FontFamily;
 
 /// How much paragraph text, in bytes, is kept shaped before the least recently used
@@ -289,8 +288,8 @@ pub(super) fn continues(line: &BufferLine) -> bool {
 /// spaces it ends in, as a line the paragraph wrapped after does.
 pub(super) fn line_glyphs<'a>(
     buffer: &Buffer,
-    run: &glyphon::LayoutRun<'a>,
-) -> &'a [glyphon::LayoutGlyph] {
+    run: &cosmic_text::LayoutRun<'a>,
+) -> &'a [cosmic_text::LayoutGlyph] {
     let glyphs = run.glyphs;
     let goes_on = buffer.lines.get(run.line_i).is_some_and(continues);
     if !goes_on
@@ -301,7 +300,7 @@ pub(super) fn line_glyphs<'a>(
     {
         return glyphs;
     }
-    let blank = |glyph: &glyphon::LayoutGlyph| {
+    let blank = |glyph: &cosmic_text::LayoutGlyph| {
         run.text
             .get(glyph.start..glyph.end)
             .is_some_and(|text| text.chars().all(char::is_whitespace))
@@ -314,7 +313,7 @@ pub(super) fn line_glyphs<'a>(
 /// last line of a piece a paragraph goes on from is measured without the spaces it ends
 /// in, as cosmic-text measures a line the paragraph wrapped after, rather than with them,
 /// as it measures the last line of a paragraph.
-pub(super) fn line_width(buffer: &Buffer, run: &glyphon::LayoutRun<'_>) -> f32 {
+pub(super) fn line_width(buffer: &Buffer, run: &cosmic_text::LayoutRun<'_>) -> f32 {
     let kept = line_glyphs(buffer, run).len();
     run.glyphs.get(kept).map_or(run.line_w, |glyph| glyph.x)
 }

@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 
-use glyphon::FontSystem;
+use cosmic_text::FontSystem;
 
 /// A GPU opened ahead of the first window: the instance, the adapter and a device on it.
 struct Gpu {

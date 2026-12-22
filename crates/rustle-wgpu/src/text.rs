@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use glyphon::cosmic_text::{
-    Align, Ellipsize, EllipsizeHeightLimit, FeatureTag, FontFeatures, Hinting, Style,
+use cosmic_text::{
+    Align, Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FeatureTag, FontFeatures,
+    FontSystem, Hinting, Metrics, Style, Weight, Wrap,
 };
-use glyphon::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Weight, Wrap};
 use rustle_geometry::Size;
 use rustle_graphics::{FontFamily, StyledSpan, TextAlign, TextWrap};
 use rustle_text::{TextLayout, TextMeasurer, TextStyle};
@@ -613,7 +613,7 @@ fn available_weight(font_system: &FontSystem, font_family: FontFamily, weight: u
             *kept = (faces, HashMap::new());
         }
         *kept.1.entry((name, weight)).or_insert_with(|| {
-            let query = glyphon::cosmic_text::fontdb::Query {
+            let query = cosmic_text::fontdb::Query {
                 families: &[family(font_family)],
                 weight: Weight(weight),
                 ..Default::default()

@@ -151,7 +151,7 @@ pub fn run_with(options: WindowOptions, root: impl FnMut() + 'static) {
         // A new composition is dirty, so the first wake-up also composes it.
         proxy.wake_up();
         event_loop.set_control_flow(ControlFlow::Wait);
-        event_loop.run_app(crate::handler::Running(app))
+        event_loop.run_app(Box::new(crate::handler::Running(app)))
     });
     if let Err(error) = result {
         eprintln!("rustle: {error}");

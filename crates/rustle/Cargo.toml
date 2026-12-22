@@ -22,8 +22,8 @@ rustle-ui.workspace = true
 rustle-unit.workspace = true
 rustle-wgpu.workspace = true
 rustle-widgets.workspace = true
-wgpu = "30.0.1"
-winit = "0.31.0-beta.4"
+wgpu = "31.0.1"
+winit = "0.31.0-beta.5"
 
 # The example lives at the workspace root, outside any package, so it is
 # registered here; run it with `cargo run --release --example hello_world`.
@@ -74,10 +74,10 @@ icons-bold = ["rustle-icons/bold"]
 icons-fill = ["rustle-icons/fill"]
 
 [dev-dependencies]
-pollster = "1.0.1"
+pollster = "1.0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-accesskit_unix = "0.24.1"
+accesskit_unix = "0.24.2"
 rustix = { version = "1.1.5", features = ["fs"] }
 wayland-backend = { version = "0.3.17", features = ["client_system"] }
 wayland-client = "0.31.15"
@@ -85,10 +85,10 @@ wayland-protocols = { version = "0.32.13", features = ["client"] }
 x11rb = "0.14"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-accesskit_windows = "0.35.2"
+accesskit_windows = "0.35.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-accesskit_macos = "0.27.2"
+accesskit_macos = "0.27.3"
 objc2 = "0.6.3"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "objc2-quartz-core"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSRunLoop", "NSString"] }

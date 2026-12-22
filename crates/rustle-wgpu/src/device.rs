@@ -1,6 +1,6 @@
 //! Creating the renderer: the device, the surface and what is built on them.
 
-use glyphon::{FontSystem, SwashCache};
+use cosmic_text::{FontSystem, SwashCache};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -191,7 +191,7 @@ impl Renderer {
         } else {
             let [r, g, b] = BACKGROUND.map(|channel| {
                 let value = f32::from(channel) / 255.0;
-                f64::from(if self.format.is_srgb() {
+                f64::from(if self.format.has_srgb_suffix() {
                     srgb_to_linear(value)
                 } else {
                     value
@@ -281,7 +281,7 @@ impl Renderer {
         let shaders = Shaders::new(&device, format, quads.viewport_layout());
         let [r, g, b] = BACKGROUND.map(|channel| {
             let value = f32::from(channel) / 255.0;
-            f64::from(if format.is_srgb() {
+            f64::from(if format.has_srgb_suffix() {
                 srgb_to_linear(value)
             } else {
                 value

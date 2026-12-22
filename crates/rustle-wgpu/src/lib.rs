@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;
 
-use glyphon::{FontSystem, SwashCache};
+use cosmic_text::{FontSystem, SwashCache};
 
 mod block;
 mod blur;

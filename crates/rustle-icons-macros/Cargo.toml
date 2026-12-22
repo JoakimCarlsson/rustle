@@ -9,4 +9,4 @@ license.workspace = true
 proc-macro = true
 
 [dependencies]
-svgtypes = "0.16.1"
+svgtypes = "0.16.2"
